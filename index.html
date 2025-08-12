@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Giacomo - Verso la Spiaggia (Definitivo)</title>
+<style>
+:root{
+  --bg1:#cfefff; --bg2:#eaf9ff; --panel: rgba(255,255,255,0.95);
+  --accent:#ffd54f; --danger:#ff6b6b; --text:#123;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:Inter, Arial, Helvetica, sans-serif;background:linear-gradient(180,var(--bg1),var(--bg2))}
+#wrap{max-width:420px;margin:8px auto;height:92vh;border-radius:14px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.18);background:linear-gradient(#eaf9ff,#f7ffff);position:relative}
+canvas{display:block;width:100%;height:100%;background:transparent;border-radius:12px}
+.topbar{position:absolute;left:12px;right:12px;top:10px;z-index:40;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.stat{background:var(--panel);padding:6px 10px;border-radius:10px;font-weight:700;color:var(--text);box-shadow:0 6px 14px rgba(0,0,0,.08)}
+.controls-info{position:absolute;left:12px;bottom:12px;background:var(--panel);padding:8px 10px;border-radius:10px;font-size:13px;z-index:40}
+.touch-controls{position:absolute;right:12px;bottom:12px;display:flex;gap:8px;z-index:40}
+.btn{width:64px;height:64px;border-radius:12px;background:rgba(255,255,255,0.96);display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 6px 18px rgba(0,0,0,.12);user-select:none;touch-action:none}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:60}
+.panel{background:var(--panel);padding:18px;border-radius:12px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.15)}
+.title{font-weight:900;color:#d64040;margin-bottom:8px;font-size:20px}
+.bigbtn{padding:10px 18px;border-radius:10px;border:0;background:#ff7f50;color:white;font-weight:900;font-size:15px}
+.small{font-size:13px;color:#235}
+.mute{position:absolute;top:12px;right:12px;z-index:70;background:rgba(255,255,255,0.95);padding:6px 8px;border-radius:8px;cursor:pointer}
+@media (max-width:420px){ .btn{width:56px;height:56px} #wrap{height:94vh} }
+</style>
+</head>
+<body>
+
+<div id="wrap" role="application" aria-label="Gioco Giacomo">
+  <canvas id="game"></canvas>
+
+  <div class="topbar" aria-hidden="true">
+    <div class="stat">🍌 <span id="uiLives">3</span></div>
+    <div class="stat">⭐ <span id="uiScore">0</span> &nbsp; 💋 <span id="uiKiss">0</span></div>
+    <div class="stat">⏱ <span id="uiTime">0</span>s</div>
+  </div>
+
+  <div class="controls-info">Comandi: ← → = muovi • ↑ / Space = salta • Tap = salta</div>
+
+  <div class="touch-controls" aria-hidden="true">
+    <div class="btn" id="leftBtn">◀</div>
+    <div class="btn" id="jumpBtn">⬆</div>
+    <div class="btn" id="rightBtn">▶</div>
+  </div>
+
+  <div class="mute" id="muteBtn" title="Muta/Attiva audio">🔊</div>
+
+  <!-- Start overlay -->
+  <div class="overlay" id="startOverlay">
+    <div class="panel">
+      <div class="title">GIACOMO: VERSO LA SPIAGGIA</div>
+      <div class="small">Raccogli banane per vite • Schiva tasse, orologi e lavoro • Bacia la ragazza • Prendi la tavola da surf</div>
+      <div style="height:10px"></div>
+      <button id="startBtn" class="bigbtn">START</button>
+    </div>
+  </div>
+
+  <!-- End overlay -->
+  <div class="overlay" id="endOverlay" style="display:none">
+    <div class="panel">
+      <div id="endText" style="font-weight:900;color:#b22222;margin-bottom:8px"></div>
+      <button id="retryBtn" class="bigbtn">RIPROVA</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ========= Versione definitiva (immagini come data-URI SVG incorporate) =========
+   - Percorso scorrevole orizzontale
+   - Piattaforme saltabili
+   - Banane in forma reale (SVG)
+   - Giocatore in costume giallo (SVG)
+   - Nemici (tasse) con giacca e valigetta (SVG)
+   - Orologi grandi (SVG)
+   - Ragazza castana (SVG)
+   - Surfboard (SVG)
+   - Audio: WebAudio BGM in loop + SFX
+   ============================================================================== */
+
+(function(){
+  // canvas setup
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const wrap = document.getElementById('wrap');
+  let DPR = window.devicePixelRatio || 1;
+
+  function resize(){
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // UI elements
+  const uiLives = document.getElementById('uiLives');
+  const uiScore = document.getElementById('uiScore');
+  const uiKiss  = document.getElementById('uiKiss');
+  const uiTime  = document.getElementById('uiTime');
+  const startOverlay = document.getElementById('startOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const endOverlay = document.getElementById('endOverlay');
+  const retryBtn = document.getElementById('retryBtn');
+  const endText = document.getElementById('endText');
+  const leftBtn = document.getElementById('leftBtn');
+  const rightBtn = document.getElementById('rightBtn');
+  const jumpBtn = document.getElementById('jumpBtn');
+  const muteBtn = document.getElementById('muteBtn');
+
+  // Audio (WebAudio)
+  let audioCtx = null;
+  let bgmGain = null;
+  let bgmTimer = null;
+  let isMuted = false;
+
+  function initAudio(){
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    bgmGain = audioCtx.createGain(); bgmGain.gain.value = 0.12; bgmGain.connect(audioCtx.destination);
+  }
+
+  function sfx(freq, time=0.12, type='square', vol=0.35){
+    if (!audioCtx) return;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    o.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    o.start(); o.stop(audioCtx.currentTime + time);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + time);
+  }
+
+  function playBGM(){
+    if (!audioCtx) return;
+    stopBGM();
+    // cheerful loop (simple arpeggio)
+    const seq = [440,523.25,659.25,880,880,659.25,523.25,440];
+    let i=0;
+    bgmTimer = setInterval(()=>{
+      if (isMuted) return;
+      const f = seq[i % seq.length];
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      o.connect(g); g.connect(bgmGain);
+      g.gain.setValueAtTime(0.12, audioCtx.currentTime);
+      o.start(); o.stop(audioCtx.currentTime + 0.22);
+      i++;
+    }, 260);
+  }
+  function stopBGM(){ if (bgmTimer) clearInterval(bgmTimer); bgmTimer = null; }
+
+  muteBtn.addEventListener('click', ()=>{
+    isMuted = !isMuted;
+    muteBtn.textContent = isMuted ? '🔇' : '🔊';
+    if (audioCtx && bgmGain) bgmGain.gain.value = isMuted ? 0 : 0.12;
+  });
+
+  // basic utilities
+  function rand(a,b){ return Math.random()*(b-a)+a; }
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+  function rectHit(a,b){ return !(a.x + a.w < b.x || a.x > b.x + b.w || a.y + a.h < b.y || a.y > b.y + b.h); }
+
+  // draw helpers
+  function roundRect(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); ctx.fill(); }
+
+  // Data-URI SVG assets (embedded, cartoon style)
+  // Banana SVG
+  const bananaSVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">
+      <g>
+        <path d="M10,40 Q40,-10 100,30 Q75,55 28,62 Q12,58 10,40Z" fill="#ffd54f" stroke="#a76d14" stroke-width="3"/>
+      </g>
+    </svg>`);
+  // Giacomo (simple)
+  const giacomoSVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="120" height="180" viewBox="0 0 120 180">
+      <g>
+        <ellipse cx="60" cy="30" rx="28" ry="32" fill="#f0c8a0"/>
+        <rect x="36" y="62" width="48" height="58" rx="8" fill="#1f497d"/>
+        <rect x="36" y="100" width="48" height="16" fill="#ffd54f"/> <!-- shorts -->
+        <rect x="14" y="86" width="18" height="12" fill="#f0c8a0"/> <!-- left arm -->
+        <rect x="88" y="86" width="18" height="12" fill="#f0c8a0"/> <!-- right arm -->
+        <circle cx="50" cy="26" r="3" fill="#000"/><circle cx="70" cy="26" r="3" fill="#000"/>
+      </g>
+    </svg>`);
+  // Nemico tassa
+  const taxSVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="120" height="150" viewBox="0 0 120 150">
+      <g>
+        <ellipse cx="60" cy="22" rx="14" ry="14" fill="#f1d6c2"/>
+        <rect x="16" y="36" width="88" height="74" rx="8" fill="#4b5563"/>
+        <rect x="86" y="68" width="18" height="12" fill="#111"/>
+        <rect x="8" y="68" width="12" height="12" fill="#f1d6c2"/>
+      </g>
+    </svg>`);
+  // Clock SVG
+  const clockSVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+      <g>
+        <circle cx="60" cy="60" r="46" fill="#fff2b8" stroke="#2980b9" stroke-width="6"/>
+        <text x="42" y="70" font-size="34" fill="#2980b9">⏰</text>
+      </g>
+    </svg>`);
+  // Girl SVG
+  const girlSVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="120" height="200" viewBox="0 0 120 200">
+      <g>
+        <rect x="36" y="72" width="48" height="92" rx="6" fill="#6b4226"/>
+        <ellipse cx="60" cy="44" rx="16" ry="18" fill="#f5d6c6"/>
+        <text x="46" y="24" font-size="24">❤</text>
+      </g>
+    </svg>`);
+  // Surfboard
+  const surfSVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="220" height="80" viewBox="0 0 220 80">
+      <g>
+        <ellipse cx="110" cy="40" rx="90" ry="28" fill="#ffcc66" stroke="#ff9f4d" stroke-width="4"/>
+      </g>
+    </svg>`);
+
+  // Preload images into Image objects for fast drawImage
+  const ASSETS = {};
+  function loadAsset(name, uri){
+    return new Promise(resolve=>{
+      const img = new Image();
+      img.onload = ()=>{ ASSETS[name]=img; resolve(img); };
+      img.onerror = ()=>{ ASSETS[name]=null; resolve(null); };
+      img.src = uri;
+    });
+  }
+
+  // state
+  let running = false;
+  let last = 0;
+  let timePlay = 0;
+  let cameraX = 0;
+
+  // player object
+  const player = { x:60, y:0, w:36, h:72, vx:0, vy:0, speed:3.2, onGround:false, lives:3, score:0, kisses:0 };
+
+  // world arrays
+  let platforms = [], bananas = [], enemies = [], clocks = [], girl = null, surf = null;
+
+  // populate level (longer)
+  function buildLevel(){
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    platforms = []; bananas = []; enemies = []; clocks = [];
+    // generate sequence of platforms across X
+    let x = 120;
+    for (let i=0;i<28;i++){
+      const py = H - (80 + (i%4)*18) - (Math.random()*30);
+      platforms.push({x:x, y:py, w:120, h:16});
+      if (i%2===0){
+        bananas.push({x:x+48, y:py-36, w:26, h:28, taken:false});
+      }
+      if (i%5===0){
+        enemies.push({x:x+80, y:py-56, w:40, h:54, vx:1.2, label: (i%10===0?'BOL':'TAX')});
+      }
+      if (i%7===0){
+        clocks.push({x:x+140, y:py-80, w:44, h:44, vx:2});
+      }
+      x += 260;
+    }
+    // girl & surf at end
+    girl = { x: x - 420, y: platforms[platforms.length-3].y - 66, w:36, h:66, kissed:false };
+    surf = { x: x - 120, y: platforms[platforms.length-1].y - 22, w:80, h:28, taken:false };
+    // reset player & camera
+    player.x = 60; player.y = H - 180; player.vx=0; player.vy=0; player.onGround=false;
+    player.lives = 3; player.score = 0; player.kisses = 0;
+    cameraX = 0; timePlay = 0;
+    updateUI();
+  }
+
+  function updateUI(){
+    uiLives.textContent = player.lives;
+    uiScore.textContent = player.score;
+    uiKiss.textContent = player.kisses;
+    uiTime.textContent = Math.floor(timePlay);
+  }
+
+  // load all assets, then draw initial frame
+  Promise.all([
+    loadAsset('banana', bananaSVG),
+    loadAsset('giacomo', giacomoSVG),
+    loadAsset('tax', taxSVG),
+    loadAsset('clock', clockSVG),
+    loadAsset('girl', girlSVG),
+    loadAsset('surf', surfSVG)
+  ]).then(()=>{ buildLevel(); render(); });
+
+  // input
+  const keys = {left:false,right:false,jump:false};
+  window.addEventListener('keydown', e=>{
+    if (e.key === 'ArrowLeft') keys.left = true;
+    if (e.key === 'ArrowRight') keys.right = true;
+    if (e.key === 'ArrowUp' || e.code === 'Space') keys.jump = true;
+  });
+  window.addEventListener('keyup', e=>{
+    if (e.key === 'ArrowLeft') keys.left = false;
+    if (e.key === 'ArrowRight') keys.right = false;
+    if (e.key === 'ArrowUp' || e.code === 'Space') keys.jump = false;
+  });
+
+  // touch controls
+  leftBtn.addEventListener('touchstart', e=>{ e.preventDefault(); keys.left=true; }, {passive:false});
+  leftBtn.addEventListener('touchend', e=>{ e.preventDefault(); keys.left=false; }, {passive:false});
+  rightBtn.addEventListener('touchstart', e=>{ e.preventDefault(); keys.right=true; }, {passive:false});
+  rightBtn.addEventListener('touchend', e=>{ e.preventDefault(); keys.right=false; }, {passive:false});
+  jumpBtn.addEventListener('touchstart', e=>{ e.preventDefault(); keys.jump=true; }, {passive:false});
+  jumpBtn.addEventListener('touchend', e=>{ e.preventDefault(); keys.jump=false; }, {passive:false});
+
+  canvas.addEventListener('touchstart', e=>{
+    e.preventDefault();
+    if (!running){ startBtn.click(); return; }
+    keys.jump=true;
+  }, {passive:false});
+  canvas.addEventListener('touchend', e=>{ keys.jump=false; }, {passive:false});
+
+  // game loop
+  function loop(now){
+    if (!running) return;
+    const dt = Math.min(40, now - last);
+    last = now;
+    timePlay += dt/1000;
+    update(dt/16);
+    render();
+    updateUI();
+    requestAnimationFrame(loop);
+  }
+
+  function update(step){
+    // inputs
+    let mv = 0;
+    if (keys.left) mv -= player.speed;
+    if (keys.right) mv += player.speed;
+    player.vx = mv;
+
+    // jump
+    if (keys.jump && player.onGround){ player.vy = -12; player.onGround=false; sfx(740,0.08); keys.jump=false; }
+
+    // physics
+    player.vy += 0.7;
+    player.x += player.vx;
+    player.y += player.vy;
+
+    // ground
+    const groundY = wrap.clientHeight - 100;
+    if (player.y + player.h > groundY){ player.y = groundY - player.h; player.vy = 0; player.onGround=true; }
+
+    // platform collisions
+    player.onGround = (player.y + player.h >= groundY);
+    for (let pl of platforms){
+      if (player.x + player.w > pl.x - 6 && player.x < pl.x + pl.w + 6){
+        if (player.y + player.h > pl.y && player.y + player.h < pl.y + 28 && player.vy >= 0){
+          player.y = pl.y - player.h; player.vy = 0; player.onGround = true;
+        }
+      }
+    }
+
+    // camera follows: keep player at ~35% width
+    const center = wrap.clientWidth * 0.35;
+    if (player.x - cameraX > center) cameraX = player.x - center;
+
+    // enemies move left, respawn ahead
+    for (let en of enemies){
+      en.x -= en.vx;
+      if (en.x + en.w < cameraX - 200) en.x = cameraX + rand(500,1200);
+      if (rectHit({x:player.x,y:player.y,w:player.w,h:player.h}, {x:en.x,y:en.y,w:en.w,h:en.h})){
+        // hit enemy
+        sfx(220,0.14); en.x += 240; player.lives--; if (player.lives <= 0) end(false);
+      }
+    }
+
+    // clocks
+    for (let cl of clocks){
+      cl.x -= cl.vx;
+      if (cl.x + cl.w < cameraX - 300) cl.x = cameraX + rand(400,1400);
+      if (rectHit({x:player.x,y:player.y,w:player.w,h:player.h}, {x:cl.x,y:cl.y,w:cl.w,h:cl.h})){
+        sfx(300,0.12); cl.x += 220; player.lives--; if (player.lives <= 0) end(false);
+      }
+    }
+
+    // bananas
+    for (let b of bananas){
+      if (!b.taken && rectHit({x:player.x,y:player.y,w:player.w,h:player.h}, {x:b.x,y:b.y,w:b.w,h:b.h})){
+        b.taken = true; player.lives++; player.score++; sfx(880,0.12);
+      }
+    }
+
+    // girl
+    if (girl && !girl.kissed && rectHit({x:player.x,y:player.y,w:player.w,h:player.h}, {x:girl.x,y:girl.y,w:girl.w,h:girl.h})){
+      girl.kissed = true; player.kisses++; player.lives++; sfx(620,0.12);
+      // invincibility briefly
+      player.invUntil = performance.now() + 6000;
+    }
+
+    // surf (goal)
+    if (surf && !surf.taken && rectHit({x:player.x,y:player.y,w:player.w,h:player.h}, {x:surf.x,y:surf.y,w:surf.w,h:surf.h})){
+      surf.taken = true; sfx(1200,0.2); end(true);
+    }
+  }
+
+  function render(){
+    const W = wrap.clientWidth; const H = wrap.clientHeight;
+    ctx.clearRect(0,0,W,H);
+
+    // sky gradient
+    const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#cfefff'); g.addColorStop(1,'#eaf9ff');
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+    // fixed clouds
+    ctx.fillStyle = '#fff';
+    drawCloud(ctx, W*0.12 - cameraX*0.02, H*0.12, 60);
+    drawCloud(ctx, W*0.6 - cameraX*0.015, H*0.08, 46);
+    drawCloud(ctx, W*0.78 - cameraX*0.01, H*0.18, 36);
+
+    // ground
+    ctx.fillStyle = '#f5d591'; ctx.fillRect(0,H-100,W,100);
+    ctx.fillStyle = '#2e6fb2'; ctx.fillRect(0,H-100,W,20);
+
+    // translate world by cameraX
+    ctx.save(); ctx.translate(-cameraX,0);
+
+    // platforms
+    ctx.fillStyle = '#3cb371';
+    for (let pl of platforms){ roundRect(ctx, pl.x, pl.y, pl.w, pl.h, 6); }
+
+    // bananas
+    for (let b of bananas){
+      if (!b.taken){
+        const img = ASSETS['banana'];
+        if (img) ctx.drawImage(img, b.x, b.y, b.w, b.h);
+        else drawBanana(ctx, b.x, b.y, b.w, b.h);
+      }
+    }
+
+    // clocks (bigger)
+    for (let c of clocks){
+      const img = ASSETS['clock'];
+      if (img) ctx.drawImage(img, c.x, c.y, c.w, c.h);
+      else {
+        ctx.save(); ctx.translate(c.x, c.y);
+        ctx.fillStyle='#fff2b8'; ctx.beginPath(); ctx.arc(22,22,20,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle='#2980b9'; ctx.lineWidth=3; ctx.stroke();
+        ctx.fillStyle='#2980b9'; ctx.font='16px Arial'; ctx.fillText('⏰',8,26);
+        ctx.restore();
+      }
+    }
+
+    // enemies
+    for (let e of enemies){
+      const img = ASSETS['tax'];
+      if (img) ctx.drawImage(img, e.x, e.y, e.w, e.h);
+      else {
+        ctx.save(); ctx.translate(e.x, e.y);
+        ctx.fillStyle = '#4b5563'; roundRect(ctx,0,12,e.w,42,6);
+        ctx.fillStyle='#f1d6c2'; ctx.beginPath(); ctx.ellipse(e.w/2,6,12,12,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle='#222'; ctx.fillRect(e.w-16,28,14,10);
+        ctx.restore();
+      }
+    }
+
+    // girl
+    if (girl && !girl.kissed){
+      const img = ASSETS['girl'];
+      if (img) ctx.drawImage(img, girl.x, girl.y, girl.w, girl.h);
+      else { ctx.save(); ctx.translate(girl.x,girl.y); ctx.fillStyle='#6b4226'; ctx.fillRect(0,0,girl.w,girl.h); ctx.restore(); }
+    }
+
+    // surf
+    if (!surf.taken){
+      const img = ASSETS['surf'];
+      if (img) ctx.drawImage(img, surf.x, surf.y, surf.w, surf.h);
+      else { ctx.save(); ctx.translate(surf.x,surf.y); ctx.fillStyle='#ffcc66'; ctx.beginPath(); ctx.ellipse(surf.w/2,surf.h/2,surf.w/2,surf.h/2,0,0,Math.PI*2); ctx.fill(); ctx.restore(); }
+    }
+
+    // player (draw as image if available, else canvas)
+    const pimg = ASSETS['giacomo'];
+    if (pimg) ctx.drawImage(pimg, player.x, player.y, player.w, player.h);
+    else player.draw(ctx);
+
+    ctx.restore();
+  }
+
+  function drawCloud(ctx,x,y,size){
+    ctx.beginPath(); ctx.ellipse(x,y,size*0.7,size*0.5,0,0,Math.PI*2); ctx.ellipse(x+size*0.5,y+6,size*0.6,size*0.45,0,0,Math.PI*2); ctx.ellipse(x-size*0.4,y+4,size*0.5,size*0.35,0,0,Math.PI*2); ctx.fill();
+  }
+  function drawBanana(ctx,x,y,w,h){
+    ctx.save(); ctx.translate(x,y);
+    ctx.fillStyle = '#ffd54f'; ctx.beginPath(); ctx.moveTo(0,h/2); ctx.quadraticCurveTo(w/2,-h/2, w, h/2); ctx.quadraticCurveTo(w/2,h*1.6,0,h/2); ctx.fill();
+    ctx.strokeStyle = '#a76d14'; ctx.lineWidth=2; ctx.stroke(); ctx.restore();
+  }
+
+  // Start & Retry
+  startBtn.addEventListener('click', ()=>{
+    startOverlay.style.display = 'none';
+    initAudio(); playBGM(); running = true; last = performance.now();
+    buildLevel(); loop(last);
+  });
+  retryBtn.addEventListener('click', ()=>{
+    endOverlay.style.display = 'none';
+    startOverlay.style.display = 'none';
+    initAudio(); playBGM(); running = true; last = performance.now();
+    buildLevel(); loop(last);
+  });
+
+  function end(win){
+    running = false; stopBGM();
+    endOverlay.style.display = 'flex';
+    endText.textContent = win ? "CE L'HAI FATTA! Giacomo è in spiaggia 🏖️" : "Game over: ti è finita una banana tra le chiappe!";
+  }
+
+  // small expose for debugging
+  window.GG = { player, platforms, bananas, enemies, clocks, girl, surf, buildLevel };
+
+  // initial render
+  render();
+
+})(); // IIFE end
+</script>
+</body>
+</html>
